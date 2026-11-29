@@ -1,0 +1,6 @@
+{
+  "name": "Support Group APP — Kwara State",
+  "description": "Grassroots membership data capturing, support group management, digital advertising, and PWA portal for the Office of the Special Adviser on Support Group Mobilization, Kwara State Government.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}
