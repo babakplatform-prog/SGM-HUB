@@ -55,6 +55,19 @@ export interface Member {
   flagReason?: string;
   ndpaConsent: boolean;
   registeredAt: string;
+  passwordSet?: boolean;
+}
+
+export interface AppNotification {
+  id: string;
+  recipientRole: 'coordinator' | 'member' | 'super_admin' | 'all';
+  groupId?: string;
+  membershipId?: string;
+  title: string;
+  body: string;
+  category: 'approval_request' | 'approval_granted' | 'broadcast' | 'system';
+  read: boolean;
+  createdAt: string;
 }
 
 export interface TransferAuditEntry {
@@ -117,11 +130,28 @@ export interface AuthSession {
   membershipId?: string;
 }
 
+export interface PublicRegistryStats {
+  totalMembers: number;
+  totalGroups: number;
+  lgaMemberCounts: Record<string, number>;
+}
+
+export interface LiaisonInquiry {
+  id: string;
+  name: string;
+  phone: string;
+  lga: string;
+  message: string;
+  status: 'New' | 'In Review' | 'Resolved';
+  createdAt: string;
+}
+
 export type RouteView =
   | 'home'
   | 'onboarding'
   | 'leadership'
   | 'governor-works'
+  | 'verify'
   | 'register'
   | 'structure'
   | 'login'
@@ -131,3 +161,4 @@ export type RouteView =
   | 'about'
   | 'contact'
   | 'privacy';
+

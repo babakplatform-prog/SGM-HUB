@@ -1,12 +1,21 @@
 import React, {useMemo, useState} from 'react';
+import {motion} from 'motion/react';
 import {Search, ArrowRight, MapPin, Users} from 'lucide-react';
 import {BG_STRUCTURE_KWARA, KWARA_LGAS} from '../data/kwaraConfig';
-import type {Member, RouteView, SenatorialZone, SupportGroup} from '../types';
+import type {
+  Member,
+  PublicRegistryStats,
+  RouteView,
+  SenatorialZone,
+  SupportGroup,
+} from '../types';
 import {PageHeaderBanner} from '../components/PageHeaderBanner';
+import {GroupAssociationLogo} from '../components/BrandAssets';
 
 interface StructurePageProps {
   members: Member[];
   groups: SupportGroup[];
+  stats?: PublicRegistryStats;
   onNavigate: (
     route: RouteView,
     options?: {lgaId?: string; referralCode?: string},
@@ -16,6 +25,7 @@ interface StructurePageProps {
 export const StructurePage: React.FC<StructurePageProps> = ({
   members,
   groups,
+  stats,
   onNavigate,
 }) => {
   const [zoneFilter, setZoneFilter] = useState<'All' | SenatorialZone>('All');
@@ -40,7 +50,7 @@ export const StructurePage: React.FC<StructurePageProps> = ({
   }, [zoneFilter, query, groups]);
 
   return (
-    <div className="space-y-8 pb-14">
+    <div className="space-y-6 sm:space-y-8 pb-14">
       <PageHeaderBanner
         imageUrl={BG_STRUCTURE_KWARA}
         imageAlt="Aerial golden hour view of Kwara State towns and connecting boulevards"
@@ -49,15 +59,15 @@ export const StructurePage: React.FC<StructurePageProps> = ({
         description="Browse recognized grassroots chapters across Kwara Central, Kwara South, and Kwara North and join your primary support group."
       />
 
-      <div className="max-w-7xl mx-auto px-4 sm:px-6 space-y-8">
-        <div className="flex flex-col md:flex-row md:items-center justify-between gap-4 bg-[#F8FAFC] dark:bg-slate-900 p-4 rounded-2xl border border-[#E2E8F0] dark:border-slate-800">
-          <div className="flex flex-wrap items-center gap-1.5">
+      <div className="max-w-7xl mx-auto px-4 sm:px-6 space-y-6 sm:space-y-8">
+        <div className="flex flex-col md:flex-row md:items-center justify-between gap-3 sm:gap-4 bg-[#F8FAFC] dark:bg-slate-900 p-3.5 sm:p-4 rounded-2xl border border-[#E2E8F0] dark:border-slate-800">
+          <div className="flex items-center gap-1.5 overflow-x-auto no-scrollbar pb-0.5">
             {(['All', 'Kwara Central', 'Kwara South', 'Kwara North'] as const).map((zone) => (
               <button
                 key={zone}
                 type="button"
                 onClick={() => setZoneFilter(zone)}
-                className={`min-h-[38px] px-3.5 py-1.5 rounded-xl text-xs font-semibold transition-colors whitespace-nowrap ${
+                className={`min-h-[42px] px-3.5 py-1.5 rounded-xl text-xs font-semibold transition-colors whitespace-nowrap shrink-0 ${
                   zoneFilter === zone
                     ? 'bg-[#F97316] text-white'
                     : 'bg-white dark:bg-slate-950 border border-[#E2E8F0] dark:border-slate-700 text-[#475569] dark:text-slate-300 hover:text-[#0F172A] dark:hover:text-white'
@@ -75,7 +85,7 @@ export const StructurePage: React.FC<StructurePageProps> = ({
               value={query}
               onChange={(e) => setQuery(e.target.value)}
               placeholder="Search LGA, ward, or chapter..."
-              className="w-full min-h-[42px] pl-10 pr-4 rounded-xl border border-[#E2E8F0] dark:border-slate-700 bg-white dark:bg-slate-950 text-sm text-[#0F172A] dark:text-white focus:outline-none focus:border-[#F97316]"
+              className="w-full min-h-[44px] pl-10 pr-4 rounded-xl border border-[#E2E8F0] dark:border-slate-700 bg-white dark:bg-slate-950 text-base sm:text-sm text-[#0F172A] dark:text-white focus:outline-none focus:border-[#F97316]"
             />
           </div>
         </div>
@@ -90,18 +100,23 @@ export const StructurePage: React.FC<StructurePageProps> = ({
             </p>
           </div>
         ) : (
-          <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
+          <div className="grid grid-cols-1 md:grid-cols-2 gap-5 sm:gap-6">
             {filteredLgas.map((lga) => {
               const lgaGroups = groups.filter((g) => g.lgaId === lga.id);
-              const lgaMembers = members.filter((m) => m.lgaId === lga.id);
+              const lgaMemberCount =
+                stats?.lgaMemberCounts?.[lga.id] ??
+                members.filter((m) => m.lgaId === lga.id).length;
               return (
-                <article
+                <motion.article
                   key={lga.id}
-                  className="rounded-2xl border border-[#E2E8F0] dark:border-slate-800 bg-white dark:bg-slate-900 p-5 sm:p-6 flex flex-col justify-between gap-4"
+                  initial={{opacity: 0, y: 8}}
+                  animate={{opacity: 1, y: 0}}
+                  transition={{duration: 0.2}}
+                  className="rounded-2xl border border-[#E2E8F0] dark:border-slate-800 bg-white dark:bg-slate-900 p-4 sm:p-6 flex flex-col justify-between gap-4"
                 >
                   <div className="space-y-4">
                     <div className="flex items-start justify-between gap-3">
-                      <div>
+                      <div className="min-w-0">
                         <div className="text-xs font-semibold text-[#EA580C] dark:text-[#FB923C]">
                           {lga.zone} · Code {lga.code}
                         </div>
@@ -109,9 +124,9 @@ export const StructurePage: React.FC<StructurePageProps> = ({
                           {lga.name} Chapter
                         </h2>
                       </div>
-                      <div className="text-right tabular-nums">
+                      <div className="text-right tabular-nums shrink-0">
                         <div className="text-sm font-bold text-[#0F172A] dark:text-white">
-                          {lgaMembers.length} Members
+                          {lgaMemberCount} Members
                         </div>
                         <div className="text-xs text-[#475569] dark:text-slate-400">
                           {lga.wards.length} Wards
@@ -139,20 +154,26 @@ export const StructurePage: React.FC<StructurePageProps> = ({
                           {lgaGroups.map((g) => (
                             <div
                               key={g.id}
-                              className="rounded-xl bg-[#F8FAFC] dark:bg-slate-950/70 border border-[#E2E8F0] dark:border-slate-800 px-3 py-2 text-xs flex items-center justify-between gap-2"
+                              className="rounded-xl bg-[#F8FAFC] dark:bg-slate-950/70 border border-[#E2E8F0] dark:border-slate-800 px-3 py-2 text-xs flex items-center justify-between gap-2.5"
                             >
-                              <div>
-                                <div className="font-semibold text-[#0F172A] dark:text-white">
-                                  {g.name} ({g.acronym})
-                                </div>
-                                <div className="text-[#475569] dark:text-slate-400 mt-0.5">
-                                  {g.ward} Ward · Leader: {g.coordinatorName}
+                              <div className="flex items-center gap-2.5 min-w-0">
+                                <GroupAssociationLogo
+                                  group={g}
+                                  className="w-9 h-9 shrink-0"
+                                />
+                                <div className="min-w-0">
+                                  <div className="font-semibold text-[#0F172A] dark:text-white truncate">
+                                    {g.name} ({g.acronym})
+                                  </div>
+                                  <div className="text-[#475569] dark:text-slate-400 mt-0.5 truncate">
+                                    {g.ward} Ward · Leader: {g.coordinatorName}
+                                  </div>
                                 </div>
                               </div>
                               <button
                                 type="button"
                                 onClick={() => onNavigate('register', {lgaId: lga.id})}
-                                className="shrink-0 px-3 py-1.5 rounded-lg bg-[#FFF7ED] dark:bg-orange-950/50 border border-[#FED7AA] dark:border-orange-800 text-[#EA580C] dark:text-[#FB923C] font-semibold hover:bg-[#F97316] hover:text-white transition-colors"
+                                className="shrink-0 min-h-[38px] px-3.5 py-1.5 rounded-lg bg-[#FFF7ED] dark:bg-orange-950/50 border border-[#FED7AA] dark:border-orange-800 text-[#EA580C] dark:text-[#FB923C] font-semibold hover:bg-[#F97316] hover:text-white transition-colors"
                               >
                                 Join
                               </button>
@@ -167,15 +188,16 @@ export const StructurePage: React.FC<StructurePageProps> = ({
                     </div>
                   </div>
 
-                  <button
+                  <motion.button
+                    whileTap={{scale: 0.985}}
                     type="button"
                     onClick={() => onNavigate('register', {lgaId: lga.id})}
-                    className="min-h-[44px] w-full inline-flex items-center justify-center gap-2 rounded-xl border border-[#FED7AA] dark:border-orange-800 bg-[#FFF7ED] dark:bg-orange-950/40 hover:bg-[#F97316] text-[#EA580C] dark:text-[#FB923C] hover:text-white text-sm font-semibold transition-colors"
+                    className="min-h-[46px] w-full inline-flex items-center justify-center gap-2 rounded-xl border border-[#FED7AA] dark:border-orange-800 bg-[#FFF7ED] dark:bg-orange-950/40 hover:bg-[#F97316] text-[#EA580C] dark:text-[#FB923C] hover:text-white text-sm font-semibold transition-colors"
                   >
                     <span>Join a Group in {lga.name}</span>
                     <ArrowRight className="w-4 h-4" />
-                  </button>
-                </article>
+                  </motion.button>
+                </motion.article>
               );
             })}
           </div>

@@ -1,7 +1,22 @@
-import React, {useMemo} from 'react';
-import {CheckCircle2, Clock, XCircle, Printer, Download, ShieldAlert} from 'lucide-react';
+import React, {useEffect, useMemo, useState} from 'react';
+import {AnimatePresence, motion} from 'motion/react';
+import QRCode from 'qrcode';
+import {
+  CheckCircle2,
+  Clock,
+  XCircle,
+  Printer,
+  Download,
+  ShieldAlert,
+  QrCode,
+  ExternalLink,
+  Copy,
+  Check,
+  X,
+} from 'lucide-react';
 import {SEED_GROUPS} from '../data/kwaraConfig';
 import {readStore} from '../services/apiClient';
+import {getMemberVerificationUrl} from '../services/memberVerification';
 import type {Member, SupportGroup} from '../types';
 import {ApcLogoMark, GroupAssociationLogo, resolveGroupColor} from './BrandAssets';
 
@@ -9,13 +24,19 @@ interface MemberIdCardProps {
   member: Member;
   group?: SupportGroup;
   showActions?: boolean;
+  onOpenVerification?: (membershipId: string) => void;
 }
 
 export const MemberIdCard: React.FC<MemberIdCardProps> = ({
   member,
   group,
   showActions = true,
+  onOpenVerification,
 }) => {
+  const [qrDataUrl, setQrDataUrl] = useState<string>('');
+  const [showQrModal, setShowQrModal] = useState(false);
+  const [copiedLink, setCopiedLink] = useState(false);
+
   const resolvedGroup = useMemo(() => {
     if (group) return group;
     const storeGroups = readStore().groups;
@@ -25,6 +46,34 @@ export const MemberIdCard: React.FC<MemberIdCardProps> = ({
     );
   }, [group, member.primaryGroupId, member.groupId]);
 
+  const verificationUrl = useMemo(
+    () => getMemberVerificationUrl(member.membershipId),
+    [member.membershipId],
+  );
+
+  useEffect(() => {
+    let active = true;
+    QRCode.toDataURL(verificationUrl, {
+      width: 320,
+      margin: 1,
+      errorCorrectionLevel: 'M',
+      color: {
+        dark: '#0F172A',
+        light: '#FFFFFF',
+      },
+    })
+      .then((url) => {
+        if (active) setQrDataUrl(url);
+      })
+      .catch(() => {
+        if (active) setQrDataUrl('');
+      });
+
+    return () => {
+      active = false;
+    };
+  }, [verificationUrl]);
+
   const initials = member.fullName
     .split(' ')
     .filter(Boolean)
@@ -32,7 +81,27 @@ export const MemberIdCard: React.FC<MemberIdCardProps> = ({
     .map((p) => p[0]?.toUpperCase())
     .join('');
 
-  const handleDownloadCard = () => {
+  const handleCopyVerificationLink = async () => {
+    try {
+      await navigator.clipboard.writeText(verificationUrl);
+      setCopiedLink(true);
+      window.setTimeout(() => setCopiedLink(false), 2000);
+    } catch {
+      setCopiedLink(false);
+    }
+  };
+
+  const handleDownloadQrOnly = () => {
+    if (!qrDataUrl) return;
+    const a = document.createElement('a');
+    a.href = qrDataUrl;
+    a.download = `${member.membershipId}-QR.png`;
+    document.body.appendChild(a);
+    a.click();
+    document.body.removeChild(a);
+  };
+
+  const handleDownloadCard = async () => {
     const canvas = document.createElement('canvas');
     canvas.width = 960;
     canvas.height = 580;
@@ -104,7 +173,7 @@ export const MemberIdCard: React.FC<MemberIdCardProps> = ({
     ctx.textAlign = 'left';
 
     ctx.fillStyle = '#0F172A';
-    ctx.font = 'bold 32px sans-serif';
+    ctx.font = 'bold 30px sans-serif';
     ctx.fillText(member.fullName, 248, 202);
 
     ctx.fillStyle = '#EA580C';
@@ -118,6 +187,29 @@ export const MemberIdCard: React.FC<MemberIdCardProps> = ({
     ctx.fillText(`LGA / Ward: ${member.lgaName} · ${member.ward}`, 248, 344);
     ctx.fillText(`VIN: ${member.voterVin}   |   Check: ${member.verificationStatus}`, 248, 376);
     ctx.fillText(`Issued: ${member.registeredAt}   |   Account: ${member.status}`, 248, 408);
+
+    try {
+      const qrCanvas = document.createElement('canvas');
+      await QRCode.toCanvas(qrCanvas, verificationUrl, {
+        width: 150,
+        margin: 1,
+        errorCorrectionLevel: 'M',
+        color: {dark: '#0F172A', light: '#FFFFFF'},
+      });
+      ctx.fillStyle = '#FFFFFF';
+      ctx.fillRect(762, 272, 162, 184);
+      ctx.strokeStyle = '#E2E8F0';
+      ctx.lineWidth = 2;
+      ctx.strokeRect(762, 272, 162, 184);
+      ctx.drawImage(qrCanvas, 768, 278, 150, 150);
+      ctx.fillStyle = '#475569';
+      ctx.font = 'bold 12px sans-serif';
+      ctx.textAlign = 'center';
+      ctx.fillText('SCAN TO VERIFY', 843, 446);
+      ctx.textAlign = 'left';
+    } catch {
+      // Ignore QR canvas fallback
+    }
 
     ctx.fillStyle = '#F8FAFC';
     ctx.fillRect(0, 468, 960, 112);
@@ -176,21 +268,21 @@ export const MemberIdCard: React.FC<MemberIdCardProps> = ({
     <div className="space-y-4">
       <div className="print-only-card rounded-2xl overflow-hidden border border-[#FED7AA] bg-white shadow-md max-w-2xl">
         {/* Card Header Band featuring BOTH Support Group Logo & Official APC Logo */}
-        <div className="bg-gradient-to-r from-[#F97316] to-[#EA580C] px-5 py-4 text-white flex items-center justify-between gap-3">
-          <div className="flex items-center gap-2.5 min-w-0">
+        <div className="bg-gradient-to-r from-[#F97316] to-[#EA580C] px-4 sm:px-5 py-3.5 sm:py-4 text-white flex flex-wrap items-center justify-between gap-2.5">
+          <div className="flex items-center gap-2 sm:gap-2.5 min-w-0 flex-1">
             <div className="bg-white rounded-xl p-1 shrink-0 shadow-xs">
-              <ApcLogoMark className="w-8 h-8" />
+              <ApcLogoMark className="w-7 h-7 sm:w-8 sm:h-8" />
             </div>
             <div className="bg-white rounded-xl p-0.5 shrink-0 shadow-xs">
               <GroupAssociationLogo
                 group={resolvedGroup}
                 fallbackName={member.groupName}
-                className="w-8 h-8"
+                className="w-7 h-7 sm:w-8 sm:h-8"
               />
             </div>
             <div className="min-w-0">
-              <div className="font-display font-bold text-sm sm:text-base tracking-tight truncate">
-                SGM Official Digital Membership Card
+              <div className="font-display font-bold text-xs sm:text-base tracking-tight leading-snug">
+                SGM Digital Membership ID
               </div>
               <div className="text-[11px] sm:text-xs text-orange-50 truncate">
                 {member.groupName} · APC Kwara State
@@ -198,7 +290,7 @@ export const MemberIdCard: React.FC<MemberIdCardProps> = ({
             </div>
           </div>
           <span
-            className={`inline-flex items-center gap-1.5 rounded-lg border px-2.5 py-1 text-xs font-semibold shrink-0 bg-white ${
+            className={`inline-flex items-center gap-1 rounded-lg border px-2 sm:px-2.5 py-1 text-[11px] sm:text-xs font-semibold shrink-0 bg-white ${
               member.status === 'Active'
                 ? 'text-[#16A34A] border-emerald-200'
                 : member.status === 'Pending' || member.status === 'Pending Approval'
@@ -206,52 +298,57 @@ export const MemberIdCard: React.FC<MemberIdCardProps> = ({
                 : 'text-[#DC2626] border-red-200'
             }`}
           >
-            <StatusIcon className="w-3.5 h-3.5" />
+            <StatusIcon className="w-3.5 h-3.5 shrink-0" />
             <span>{member.status}</span>
           </span>
         </div>
 
         {/* Card Body */}
-        <div className="p-5 sm:p-6 grid grid-cols-1 sm:grid-cols-[120px_1fr] gap-5 items-start">
-          <div className="flex sm:flex-col items-center gap-4 sm:gap-3">
+        <div className="p-4 sm:p-6 grid grid-cols-1 sm:grid-cols-[128px_1fr] gap-4 sm:gap-5 items-start">
+          <div className="flex sm:flex-col items-center justify-between sm:justify-start gap-3 sm:gap-3">
             {member.photoUrl ? (
               <img
                 src={member.photoUrl}
                 alt={member.fullName}
-                className="w-24 h-28 sm:w-28 sm:h-32 rounded-xl object-cover border border-[#FED7AA]"
+                className="w-22 h-26 sm:w-28 sm:h-32 rounded-xl object-cover border border-[#FED7AA]"
               />
             ) : (
-              <div className="w-24 h-28 sm:w-28 sm:h-32 rounded-xl bg-[#FFF7ED] border border-[#FED7AA] flex items-center justify-center">
+              <div className="w-22 h-26 sm:w-28 sm:h-32 rounded-xl bg-[#FFF7ED] border border-[#FED7AA] flex items-center justify-center">
                 <span className="font-display text-2xl font-extrabold text-[#EA580C]">
                   {initials || 'KW'}
                 </span>
               </div>
             )}
 
-            <div className="flex items-center gap-2 sm:flex-col sm:items-center">
-              <svg
-                viewBox="0 0 36 36"
-                className="w-12 h-12 text-[#0F172A] border border-[#E2E8F0] rounded-lg p-1 bg-[#F8FAFC]"
-                aria-hidden="true"
-              >
-                <rect x="3" y="3" width="10" height="10" fill="currentColor" />
-                <rect x="23" y="3" width="10" height="10" fill="currentColor" />
-                <rect x="3" y="23" width="10" height="10" fill="currentColor" />
-                <rect x="16" y="6" width="4" height="4" fill="#F97316" />
-                <rect x="16" y="16" width="6" height="6" fill="currentColor" />
-                <rect x="25" y="18" width="6" height="4" fill="#F97316" />
-                <rect x="17" y="26" width="5" height="6" fill="currentColor" />
-                <rect x="26" y="26" width="6" height="6" fill="currentColor" />
-              </svg>
-              <span className="text-[11px] font-medium text-[#475569]">Single-Group ID</span>
-            </div>
+            {/* Live Scannable QR Code linking to Public Verification Page */}
+            <button
+              type="button"
+              onClick={() => setShowQrModal(true)}
+              title="Tap to enlarge QR code for instant scanning"
+              className="group flex flex-col items-center gap-1 rounded-xl border border-[#E2E8F0] bg-[#F8FAFC] hover:border-[#F97316] hover:bg-[#FFF7ED] p-2 transition-colors"
+            >
+              {qrDataUrl ? (
+                <img
+                  src={qrDataUrl}
+                  alt={`QR Verification Code for ${member.membershipId}`}
+                  className="w-16 h-16 sm:w-20 sm:h-20 rounded bg-white p-0.5"
+                />
+              ) : (
+                <div className="w-16 h-16 sm:w-20 sm:h-20 rounded bg-white flex items-center justify-center">
+                  <QrCode className="w-8 h-8 text-[#0F172A]" />
+                </div>
+              )}
+              <span className="text-[10px] font-bold text-[#EA580C] group-hover:underline">
+                Scan to Verify
+              </span>
+            </button>
           </div>
 
-          <div className="space-y-4 min-w-0">
+          <div className="space-y-3.5 sm:space-y-4 min-w-0">
             <div className="flex flex-wrap items-start justify-between gap-2">
-              <div>
+              <div className="min-w-0">
                 <div className="text-xs font-medium text-[#475569]">Membership ID</div>
-                <div className="font-mono-id text-lg sm:text-xl font-bold text-[#EA580C] tracking-tight">
+                <div className="font-mono-id text-base sm:text-xl font-bold text-[#EA580C] tracking-tight break-all">
                   {member.membershipId}
                 </div>
               </div>
@@ -264,30 +361,36 @@ export const MemberIdCard: React.FC<MemberIdCardProps> = ({
             </div>
 
             <div>
-              <h3 className="font-display text-xl font-extrabold text-[#0F172A] leading-snug">
+              <h3 className="font-display text-lg sm:text-xl font-extrabold text-[#0F172A] leading-snug">
                 {member.fullName}
               </h3>
-              <p className="text-sm font-semibold text-[#475569] mt-0.5">{member.position}</p>
+              <p className="text-xs sm:text-sm font-semibold text-[#475569] mt-0.5">
+                {member.position}
+              </p>
             </div>
 
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 pt-3 border-t border-[#E2E8F0] text-sm">
               <div>
                 <div className="text-xs text-[#475569]">Primary Support Group</div>
-                <div className="font-semibold text-[#0F172A]">{member.groupName}</div>
+                <div className="font-semibold text-[#0F172A] text-xs sm:text-sm">
+                  {member.groupName}
+                </div>
               </div>
               <div>
                 <div className="text-xs text-[#475569]">LGA &amp; Ward</div>
-                <div className="font-semibold text-[#0F172A]">
+                <div className="font-semibold text-[#0F172A] text-xs sm:text-sm">
                   {member.lgaName} · {member.ward}
                 </div>
               </div>
               <div>
                 <div className="text-xs text-[#475569]">Phone Number</div>
-                <div className="font-medium text-[#0F172A] tabular-nums">{member.phone}</div>
+                <div className="font-medium text-[#0F172A] text-xs sm:text-sm tabular-nums">
+                  {member.phone}
+                </div>
               </div>
               <div>
                 <div className="text-xs text-[#475569]">Issued Date</div>
-                <div className="font-medium text-[#0F172A] tabular-nums">
+                <div className="font-medium text-[#0F172A] text-xs sm:text-sm tabular-nums">
                   {member.registeredAt}
                 </div>
               </div>
@@ -296,15 +399,15 @@ export const MemberIdCard: React.FC<MemberIdCardProps> = ({
         </div>
 
         {/* Card Footer with Dual Emblem Seal */}
-        <div className="bg-[#F8FAFC] border-t border-[#E2E8F0] px-5 py-3 flex flex-wrap items-center justify-between gap-2 text-xs text-[#475569]">
-          <div className="flex items-center gap-2">
+        <div className="bg-[#F8FAFC] border-t border-[#E2E8F0] px-4 sm:px-5 py-3 flex flex-wrap items-center justify-between gap-2 text-xs text-[#475569]">
+          <div className="flex items-center gap-2 min-w-0">
             <ApcLogoMark className="w-5 h-5 shrink-0" />
             <GroupAssociationLogo
               group={resolvedGroup}
               fallbackName={member.groupName}
               className="w-5 h-5 shrink-0"
             />
-            <span>
+            <span className="truncate">
               SGM Registry · {resolvedGroup?.acronym || 'Group'} &amp; APC Verified
             </span>
           </div>
@@ -318,25 +421,158 @@ export const MemberIdCard: React.FC<MemberIdCardProps> = ({
       </div>
 
       {showActions && (
-        <div className="flex flex-wrap items-center gap-3 no-print">
-          <button
+        <div className="grid grid-cols-1 sm:flex sm:flex-wrap items-center gap-2.5 no-print">
+          <motion.button
             type="button"
+            whileTap={{scale: 0.97}}
+            onClick={() => setShowQrModal(true)}
+            className="min-h-[44px] inline-flex items-center justify-center gap-2 rounded-xl bg-[#F97316] hover:bg-[#EA580C] text-white text-sm font-semibold px-4 py-2 transition-colors shadow-xs"
+          >
+            <QrCode className="w-4 h-4" />
+            <span>Scan QR Pass</span>
+          </motion.button>
+          <motion.button
+            type="button"
+            whileTap={{scale: 0.97}}
             onClick={() => window.print()}
-            className="min-h-[44px] inline-flex items-center gap-2 rounded-xl bg-[#0F172A] dark:bg-slate-800 hover:bg-slate-800 dark:hover:bg-slate-700 text-white text-sm font-semibold px-4 py-2 transition-colors"
+            className="min-h-[44px] inline-flex items-center justify-center gap-2 rounded-xl bg-[#0F172A] dark:bg-slate-800 hover:bg-slate-800 dark:hover:bg-slate-700 text-white text-sm font-semibold px-4 py-2 transition-colors"
           >
             <Printer className="w-4 h-4" />
             <span>Print ID Card</span>
-          </button>
-          <button
+          </motion.button>
+          <motion.button
             type="button"
-            onClick={handleDownloadCard}
-            className="min-h-[44px] inline-flex items-center gap-2 rounded-xl border border-[#FED7AA] dark:border-orange-800 bg-[#FFF7ED] dark:bg-orange-950/40 hover:bg-[#FED7AA]/40 text-[#EA580C] dark:text-[#FB923C] text-sm font-semibold px-4 py-2 transition-colors"
+            whileTap={{scale: 0.97}}
+            onClick={() => void handleDownloadCard()}
+            className="min-h-[44px] inline-flex items-center justify-center gap-2 rounded-xl border border-[#FED7AA] dark:border-orange-800 bg-[#FFF7ED] dark:bg-orange-950/40 hover:bg-[#FED7AA]/40 text-[#EA580C] dark:text-[#FB923C] text-sm font-semibold px-4 py-2 transition-colors"
           >
             <Download className="w-4 h-4" />
             <span>Save Card Image (PNG)</span>
-          </button>
+          </motion.button>
         </div>
       )}
+
+      {/* Enlarged Instant QR Scan & Public Verification Modal */}
+      <AnimatePresence>
+        {showQrModal && (
+          <motion.div
+            role="dialog"
+            aria-modal="true"
+            aria-labelledby="qr-pass-modal-title"
+            initial={{opacity: 0}}
+            animate={{opacity: 1}}
+            exit={{opacity: 0}}
+            className="fixed inset-0 z-50 flex items-end sm:items-center justify-center bg-slate-950/65 backdrop-blur-xs p-2 sm:p-4 no-print"
+          >
+            <motion.div
+              initial={{opacity: 0, y: 24, scale: 0.97}}
+              animate={{opacity: 1, y: 0, scale: 1}}
+              exit={{opacity: 0, y: 20, scale: 0.97}}
+              transition={{duration: 0.22}}
+              className="w-full max-w-md rounded-2xl bg-white dark:bg-slate-900 border border-[#E2E8F0] dark:border-slate-800 p-5 sm:p-6 space-y-4 sm:space-y-5 shadow-2xl max-h-[92dvh] overflow-y-auto"
+            >
+              <div className="flex items-start justify-between gap-3">
+                <div>
+                  <h3
+                    id="qr-pass-modal-title"
+                    className="font-display text-lg font-extrabold text-[#0F172A] dark:text-white"
+                  >
+                    Instant QR Verification Pass
+                  </h3>
+                  <p className="text-xs text-[#475569] dark:text-slate-400 mt-0.5">
+                    Point any smartphone camera at this code to open the public verification record.
+                  </p>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => setShowQrModal(false)}
+                  className="min-h-[38px] min-w-[38px] inline-flex items-center justify-center rounded-lg border border-[#E2E8F0] dark:border-slate-700 text-[#475569] dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800 shrink-0"
+                  aria-label="Close QR modal"
+                >
+                  <X className="w-4 h-4" />
+                </button>
+              </div>
+
+              <div className="rounded-2xl border border-[#FED7AA] dark:border-orange-800/70 bg-[#FFF7ED]/70 dark:bg-slate-950 p-4 sm:p-5 flex flex-col items-center text-center space-y-3">
+                <div className="bg-white p-3 rounded-2xl border border-[#E2E8F0] shadow-xs">
+                  {qrDataUrl ? (
+                    <img
+                      src={qrDataUrl}
+                      alt={`Public Verification QR for ${member.fullName}`}
+                      className="w-48 h-48 sm:w-56 sm:h-56"
+                    />
+                  ) : (
+                    <div className="w-48 h-48 flex items-center justify-center">
+                      <QrCode className="w-16 h-16 text-[#0F172A]" />
+                    </div>
+                  )}
+                </div>
+
+                <div>
+                  <div className="font-display font-extrabold text-base text-[#0F172A] dark:text-white">
+                    {member.fullName}
+                  </div>
+                  <div className="font-mono-id text-xs font-bold text-[#EA580C] dark:text-[#FB923C] mt-0.5 break-all">
+                    {member.membershipId}
+                  </div>
+                  <div className="text-xs text-[#475569] dark:text-slate-400 mt-0.5">
+                    {member.groupName} · {member.ward}, {member.lgaName}
+                  </div>
+                </div>
+              </div>
+
+              <div className="rounded-xl border border-[#E2E8F0] dark:border-slate-800 bg-[#F8FAFC] dark:bg-slate-950 px-3 py-2.5 flex items-center justify-between gap-2">
+                <span className="font-mono-id text-[11px] text-[#475569] dark:text-slate-300 truncate">
+                  {verificationUrl}
+                </span>
+                <button
+                  type="button"
+                  onClick={() => void handleCopyVerificationLink()}
+                  className="shrink-0 inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg bg-white dark:bg-slate-900 border border-[#E2E8F0] dark:border-slate-700 text-xs font-semibold text-[#0F172A] dark:text-white hover:border-[#F97316]"
+                >
+                  {copiedLink ? (
+                    <>
+                      <Check className="w-3.5 h-3.5 text-[#16A34A]" />
+                      <span>Copied</span>
+                    </>
+                  ) : (
+                    <>
+                      <Copy className="w-3.5 h-3.5 text-[#F97316]" />
+                      <span>Copy</span>
+                    </>
+                  )}
+                </button>
+              </div>
+
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+                <button
+                  type="button"
+                  onClick={handleDownloadQrOnly}
+                  className="min-h-[44px] inline-flex items-center justify-center gap-1.5 rounded-xl border border-[#E2E8F0] dark:border-slate-700 bg-white dark:bg-slate-800 hover:bg-slate-50 dark:hover:bg-slate-700 text-xs font-semibold text-[#0F172A] dark:text-white px-3.5 py-2"
+                >
+                  <Download className="w-3.5 h-3.5 text-[#F97316]" />
+                  <span>Download QR PNG</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={() => {
+                    setShowQrModal(false);
+                    if (onOpenVerification) {
+                      onOpenVerification(member.membershipId);
+                    } else {
+                      window.location.hash = `verify?verify=${encodeURIComponent(member.membershipId)}`;
+                    }
+                  }}
+                  className="min-h-[44px] inline-flex items-center justify-center gap-1.5 rounded-xl bg-[#F97316] hover:bg-[#EA580C] text-white text-xs font-semibold px-3.5 py-2"
+                >
+                  <ExternalLink className="w-3.5 h-3.5" />
+                  <span>Open Public Verification</span>
+                </button>
+              </div>
+            </motion.div>
+          </motion.div>
+        )}
+      </AnimatePresence>
     </div>
   );
 };

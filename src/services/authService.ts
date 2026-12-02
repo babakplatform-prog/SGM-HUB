@@ -1,36 +1,7 @@
-import type {AuthSession, UserRole} from '../types';
-import {readStore} from './apiClient';
+import type {AuthSession} from '../types';
+import {apiGet, apiPost, setAuthToken} from './apiClient';
 
-const SESSION_KEY = 'kwara_sgm_session_v2';
-
-export const DEMO_ACCOUNTS: Record<UserRole, AuthSession> = {
-  super_admin: {
-    role: 'super_admin',
-    displayName: 'Hon. Ibrahim Kehinde MAGAJI',
-    title: 'Special Adviser, Support Group Mobilization',
-    email: 'admin@kwarasgm.gov.ng',
-  },
-  coordinator: {
-    role: 'coordinator',
-    displayName: 'Comr. Abdullahi Sulaiman',
-    title: 'Group Leader · Kwara Central Progressive Youth Vanguard',
-    email: 'coord@kwarasgm.gov.ng',
-    assignedGroupId: 'grp-kw-youth-vanguard',
-    assignedGroupName: 'Kwara Central Progressive Youth Vanguard',
-    referralCode: 'KWSGM-ILW-GRP01',
-    membershipId: 'KW-SGM-ILW-004821',
-  },
-  member: {
-    role: 'member',
-    displayName: 'Abdullahi Sulaiman',
-    title: 'Registered Member · Alanamu Ward, Ilorin West',
-    email: 'abdullahi.sulaiman@kwarasgm.org',
-    assignedGroupId: 'grp-kw-youth-vanguard',
-    assignedGroupName: 'Kwara Central Progressive Youth Vanguard',
-    referralCode: 'KWSGM-ILW-GRP01',
-    membershipId: 'KW-SGM-ILW-004821',
-  },
-};
+const SESSION_KEY = 'kwara_sgm_session_v3';
 
 export function getSession(): AuthSession | null {
   try {
@@ -42,7 +13,13 @@ export function getSession(): AuthSession | null {
   }
 }
 
-export function setSession(session: AuthSession | null): void {
+export function setSession(session: AuthSession | null, token?: string): void {
+  if (token !== undefined) {
+    setAuthToken(token || null);
+  } else if (!session) {
+    setAuthToken(null);
+  }
+
   try {
     if (!session) {
       window.localStorage.removeItem(SESSION_KEY);
@@ -54,81 +31,80 @@ export function setSession(session: AuthSession | null): void {
   }
 }
 
-export function loginWithDemoRole(role: UserRole): AuthSession {
-  const session = DEMO_ACCOUNTS[role];
-  setSession(session);
-  return session;
+export async function fetchAuthStatus(): Promise<{
+  adminConfigured: boolean;
+  database: string;
+}> {
+  return apiGet<{adminConfigured: boolean; database: string}>('/api/auth/status');
 }
 
-export function loginWithCredentials(
+export async function verifyServerSession(): Promise<AuthSession | null> {
+  try {
+    const res = await apiGet<{session: AuthSession | null}>('/api/auth/me');
+    if (res.session) {
+      setSession(res.session);
+      return res.session;
+    }
+    setSession(null);
+    return null;
+  } catch {
+    // Preserve cached session only when offline
+    return getSession();
+  }
+}
+
+export async function setupInitialAdminAsync(
+  passcode: string,
+): Promise<{ok: true; session: AuthSession} | {ok: false; error: string}> {
+  try {
+    const res = await apiPost<{session: AuthSession; token?: string}>(
+      '/api/auth/admin-setup',
+      {passcode},
+    );
+    setSession(res.session, res.token);
+    return {ok: true, session: res.session};
+  } catch (err) {
+    return {
+      ok: false,
+      error: err instanceof Error ? err.message : 'Unable to configure Super Admin passcode.',
+    };
+  }
+}
+
+export async function loginWithCredentialsAsync(
   identifier: string,
   passcode: string,
-): {ok: true; session: AuthSession} | {ok: false; error: string} {
-  const cleanId = identifier.trim().toLowerCase();
+): Promise<{ok: true; session: AuthSession} | {ok: false; error: string}> {
+  const cleanId = identifier.trim();
   const cleanPass = passcode.trim();
 
   if (!cleanId) {
-    return {ok: false, error: 'Enter your Membership ID, email, or phone number.'};
+    return {ok: false, error: 'Enter your Membership ID, phone number, or official email.'};
   }
-  if (!cleanPass || cleanPass.length < 4) {
-    return {ok: false, error: 'Enter a valid access passcode (minimum 4 characters).'};
-  }
-
-  if (cleanId === 'admin@kwarasgm.gov.ng' || cleanId === 'superadmin') {
-    const s = DEMO_ACCOUNTS.super_admin;
-    setSession(s);
-    return {ok: true, session: s};
+  if (cleanPass.length < 4) {
+    return {ok: false, error: 'Enter your valid password, passcode, phone, or Voter VIN.'};
   }
 
-  if (cleanId === 'coord@kwarasgm.gov.ng' || cleanId === 'coordinator') {
-    const s = DEMO_ACCOUNTS.coordinator;
-    setSession(s);
-    return {ok: true, session: s};
+  try {
+    const res = await apiPost<{session: AuthSession; token?: string}>('/api/auth/login', {
+      identifier: cleanId,
+      passcode: cleanPass,
+    });
+    setSession(res.session, res.token);
+    return {ok: true, session: res.session};
+  } catch (err) {
+    return {
+      ok: false,
+      error: err instanceof Error ? err.message : 'Authentication failed. Check your credentials.',
+    };
   }
+}
 
-  const store = readStore();
-  const matchedMember = store.members.find(
-    (m) =>
-      m.membershipId.toLowerCase() === cleanId ||
-      m.phone.toLowerCase() === cleanId ||
-      (m.email && m.email.toLowerCase() === cleanId),
-  );
-
-  if (matchedMember) {
-    const grp = store.groups.find((g) => g.id === (matchedMember.primaryGroupId || matchedMember.groupId));
-    const isLeader =
-      matchedMember.roleIntent === 'Group Leader' ||
-      matchedMember.position.toLowerCase().includes('leader') ||
-      matchedMember.position.toLowerCase().includes('coordinator');
-
-    const session: AuthSession = isLeader && cleanPass.toLowerCase().includes('leader')
-      ? {
-          role: 'coordinator',
-          displayName: matchedMember.fullName,
-          title: `${matchedMember.position} · ${matchedMember.groupName}`,
-          email: matchedMember.email || matchedMember.phone,
-          assignedGroupId: matchedMember.primaryGroupId || matchedMember.groupId,
-          assignedGroupName: matchedMember.groupName,
-          referralCode: grp?.referralCode,
-          membershipId: matchedMember.membershipId,
-        }
-      : {
-          role: 'member',
-          displayName: matchedMember.fullName,
-          title: `${matchedMember.position} · ${matchedMember.ward}, ${matchedMember.lgaName}`,
-          email: matchedMember.email || matchedMember.phone,
-          assignedGroupId: matchedMember.primaryGroupId || matchedMember.groupId,
-          assignedGroupName: matchedMember.groupName,
-          referralCode: grp?.referralCode,
-          membershipId: matchedMember.membershipId,
-        };
-    setSession(session);
-    return {ok: true, session};
+export async function logoutAsync(): Promise<void> {
+  try {
+    await apiPost('/api/auth/logout', {});
+  } catch {
+    // Always clear client session even if offline
   }
-
-  return {
-    ok: false,
-    error:
-      'No matching record found. Try KW-SGM-ILW-004821 or use the Demo Role Switcher.',
-  };
+  setSession(null, '');
 }

@@ -4,7 +4,7 @@ import {ApcLogoMark, KwaraStateLogoMark} from './BrandAssets';
 
 export const Footer: React.FC<{onNavigate: (route: RouteView) => void}> = ({onNavigate}) => {
   return (
-    <footer className="relative z-10 bg-[#F8FAFC]/95 dark:bg-slate-900/95 border-t border-[#E2E8F0] dark:border-slate-800 pt-12 pb-24 md:pb-12 no-print transition-colors">
+    <footer className="relative z-10 bg-[#F8FAFC]/95 dark:bg-slate-900/95 border-t border-[#E2E8F0] dark:border-slate-800 pt-10 sm:pt-12 pb-20 md:pb-12 no-print transition-colors">
       <div className="max-w-7xl mx-auto px-4 sm:px-6">
         <div className="grid grid-cols-1 md:grid-cols-4 gap-8 pb-10 border-b border-[#E2E8F0] dark:border-slate-800">
           <div className="md:col-span-2 space-y-3">
@@ -63,6 +63,15 @@ export const Footer: React.FC<{onNavigate: (route: RouteView) => void}> = ({onNa
                   className="hover:text-[#EA580C] dark:hover:text-[#FB923C] transition-colors"
                 >
                   Kwara 16-LGA Chapters
+                </button>
+              </li>
+              <li>
+                <button
+                  type="button"
+                  onClick={() => onNavigate('verify')}
+                  className="hover:text-[#EA580C] dark:hover:text-[#FB923C] transition-colors"
+                >
+                  Verify Membership ID
                 </button>
               </li>
               <li>

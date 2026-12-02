@@ -346,11 +346,11 @@ export const GovernorWorksPage: React.FC<GovernorWorksPageProps> = ({
             </div>
           </div>
 
-          <div className="flex flex-wrap items-center gap-3 shrink-0">
+          <div className="grid grid-cols-1 sm:flex sm:flex-wrap items-center gap-3 shrink-0">
             <button
               type="button"
               onClick={onOpenGetStarted}
-              className="min-h-[44px] inline-flex items-center gap-2 rounded-xl bg-[#F97316] hover:bg-[#EA580C] text-white text-sm font-semibold px-5 py-2.5 transition-colors"
+              className="min-h-[46px] inline-flex items-center justify-center gap-2 rounded-xl bg-[#F97316] hover:bg-[#EA580C] text-white text-sm font-semibold px-5 py-2.5 transition-colors"
             >
               <UserPlus className="w-4 h-4" />
               <span>Get Started</span>
@@ -358,7 +358,7 @@ export const GovernorWorksPage: React.FC<GovernorWorksPageProps> = ({
             <button
               type="button"
               onClick={() => onNavigate('structure')}
-              className="min-h-[44px] inline-flex items-center gap-2 rounded-xl border border-[#E2E8F0] dark:border-slate-700 bg-[#F8FAFC] dark:bg-slate-800 text-[#0F172A] dark:text-white text-sm font-semibold px-4 py-2.5 transition-colors"
+              className="min-h-[46px] inline-flex items-center justify-center gap-2 rounded-xl border border-[#E2E8F0] dark:border-slate-700 bg-[#F8FAFC] dark:bg-slate-800 text-[#0F172A] dark:text-white text-sm font-semibold px-4 py-2.5 transition-colors"
             >
               <Building2 className="w-4 h-4 text-[#F97316]" />
               <span>Explore Chapters</span>

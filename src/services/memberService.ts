@@ -1,17 +1,24 @@
 import {KWARA_LGAS} from '../data/kwaraConfig';
 import type {
+  AppNotification,
+  AuthSession,
+  LiaisonInquiry,
   Member,
-  MemberStatus,
+  PublicRegistryStats,
   SupportGroup,
   TransferAuditEntry,
   VerificationStatus,
 } from '../types';
-import {apiSimulateLatency, readStore, writeStore} from './apiClient';
 import {
-  checkVinAndDuplicates,
-  normalizePhone,
-  validateVinFormat,
-} from './vinValidation';
+  apiGet,
+  apiPost,
+  hydrateStoreFromServer,
+  readStore,
+  writeStore,
+} from './apiClient';
+import {setSession} from './authService';
+import {triggerBrowserPushNotification} from './notificationService';
+import {validateVinFormat} from './vinValidation';
 
 export interface RegisterMemberPayload {
   fullName: string;
@@ -31,37 +38,95 @@ export interface RegisterMemberPayload {
   bypassCooldown?: boolean;
 }
 
+export interface RegisterGroupLeaderPayload {
+  fullName: string;
+  phone: string;
+  email?: string;
+  residentialAddress: string;
+  voterStatus: Member['voterStatus'];
+  voterVin: string;
+  photoUrl?: string;
+  password: string;
+  lgaId: string;
+  ward: string;
+  createNewGroup: boolean;
+  groupId?: string;
+  groupName?: string;
+  groupAcronym?: string;
+  focusArea?: string;
+  groupLogoUrl: string;
+  brandColor?: string;
+  ndpaConsent: boolean;
+}
+
+export interface PublicVerificationResult {
+  member: {
+    id: string;
+    membershipId: string;
+    fullName: string;
+    photoUrl?: string;
+    lgaId: string;
+    lgaName: string;
+    ward: string;
+    groupId: string;
+    primaryGroupId: string;
+    groupName: string;
+    position: string;
+    status: Member['status'];
+    verificationStatus: VerificationStatus;
+    registeredAt: string;
+    maskedVin: string;
+  };
+  group: SupportGroup | null;
+}
+
 export async function listMembers(): Promise<Member[]> {
-  const store = readStore();
-  return apiSimulateLatency(store.members);
+  const store = await hydrateStoreFromServer();
+  return store.members;
+}
+
+export async function getRegistrySnapshot(): Promise<{
+  members: Member[];
+  groups: SupportGroup[];
+  positions: string[];
+  transfers: TransferAuditEntry[];
+  notifications: AppNotification[];
+  stats?: PublicRegistryStats;
+}> {
+  const store = await hydrateStoreFromServer();
+  return {
+    members: store.members,
+    groups: store.groups,
+    positions: store.positions,
+    transfers: store.transfers,
+    notifications: store.notifications,
+    stats: store.stats,
+  };
 }
 
 export async function listGroups(): Promise<SupportGroup[]> {
   const store = readStore();
-  return apiSimulateLatency(store.groups);
+  return store.groups;
 }
 
 export async function listPositions(): Promise<string[]> {
   const store = readStore();
-  return apiSimulateLatency(store.positions);
+  return store.positions;
 }
 
 export async function listTransfers(): Promise<TransferAuditEntry[]> {
   const store = readStore();
-  return apiSimulateLatency(store.transfers);
+  return store.transfers;
 }
 
 export async function fetchWardsByLga(lgaId: string): Promise<string[]> {
   const lga = KWARA_LGAS.find((item) => item.id === lgaId);
-  return apiSimulateLatency(lga ? [...lga.wards] : [], 160);
+  return lga ? [...lga.wards] : [];
 }
 
 export async function fetchGroupsByLga(lgaId: string): Promise<SupportGroup[]> {
   const store = readStore();
-  return apiSimulateLatency(
-    store.groups.filter((g) => g.lgaId === lgaId),
-    140,
-  );
+  return store.groups.filter((g) => g.lgaId === lgaId);
 }
 
 export function resolveReferralCode(code: string): SupportGroup | null {
@@ -73,85 +138,156 @@ export function resolveReferralCode(code: string): SupportGroup | null {
   );
 }
 
-export async function registerMember(payload: RegisterMemberPayload): Promise<Member> {
-  const store = readStore();
+export async function verifyMemberPublic(
+  membershipId: string,
+): Promise<PublicVerificationResult | null> {
+  const clean = membershipId.trim().toUpperCase();
+  if (!clean) return null;
+  try {
+    return await apiGet<PublicVerificationResult>(
+      `/api/verify/${encodeURIComponent(clean)}`,
+    );
+  } catch {
+    return null;
+  }
+}
 
-  // 1. Validate & normalize compulsory VIN
+export async function registerMember(payload: RegisterMemberPayload): Promise<Member> {
   const vinCheck = validateVinFormat(payload.voterVin);
   if (!vinCheck.valid) {
     throw new Error(vinCheck.error || 'Invalid Voter Identification Number (VIN).');
   }
 
-  const normalizedPhone = normalizePhone(payload.phone);
-
-  // 2. Enforce Same-Group & Global Anti-Multi-Group VIN uniqueness + cross-group phone/name check
-  const dupCheck = checkVinAndDuplicates({
-    normalizedVin: vinCheck.normalized,
-    normalizedPhone,
-    fullName: payload.fullName,
-    lgaId: payload.lgaId,
-    groupId: payload.groupId,
-    roleIntent: payload.roleIntent,
-    existingMembers: store.members,
+  const res = await apiPost<{
+    member: Member;
+    notification?: AppNotification;
+    session?: AuthSession;
+    token?: string;
+  }>('/api/members', {
+    ...payload,
+    voterVin: vinCheck.normalized,
+    addedByLeader: Boolean(payload.bypassCooldown),
   });
 
-  if (!dupCheck.ok) {
-    throw new Error(dupCheck.error || 'Duplicate registration blocked.');
+  if (res.session && res.token) {
+    setSession(res.session, res.token);
   }
 
-  const lga = KWARA_LGAS.find((l) => l.id === payload.lgaId);
-  const group = store.groups.find((g) => g.id === payload.groupId);
+  const store = readStore();
+  store.members = [res.member, ...store.members];
+  if (res.notification) {
+    store.notifications = [res.notification, ...(store.notifications || [])];
+    await triggerBrowserPushNotification({
+      title: res.notification.title,
+      body: res.notification.body,
+      tag: res.notification.id,
+    });
+  }
+  store.nextSeq += 1;
+  writeStore(store);
+  return res.member;
+}
 
-  const lgaCode = lga ? lga.code : 'KWR';
-  const seqStr = String(store.nextSeq).padStart(6, '0');
-  const membershipId = `KW-SGM-${lgaCode}-${seqStr}`;
-  const today = new Date().toISOString().slice(0, 10);
+export async function registerGroupLeader(payload: RegisterGroupLeaderPayload): Promise<{
+  member: Member;
+  group: SupportGroup;
+  session: AuthSession;
+}> {
+  if (!payload.password || payload.password.length < 6) {
+    throw new Error('Group Leader password must be at least 6 characters.');
+  }
+  const vinCheck = validateVinFormat(payload.voterVin);
+  if (!vinCheck.valid) {
+    throw new Error(vinCheck.error || 'Invalid Voter Identification Number (VIN).');
+  }
+  if (!payload.groupLogoUrl?.trim()) {
+    throw new Error('Support Group Logo is mandatory so members can recognize your group.');
+  }
 
-  const isLeaderRegistration =
-    payload.roleIntent === 'Group Leader' ||
-    payload.position.trim().toLowerCase() === 'group leader';
-
-  const initialStatus: MemberStatus = isLeaderRegistration
-    ? 'Pending Approval'
-    : dupCheck.verificationStatus === 'Flagged Duplicate'
-    ? 'Pending'
-    : 'Active';
-
-  const newMember: Member = {
-    id: `mem-${Date.now()}`,
-    membershipId,
-    fullName: payload.fullName.trim(),
-    phone: normalizedPhone,
-    email: payload.email?.trim() || undefined,
-    residentialAddress: payload.residentialAddress.trim(),
-    voterStatus: payload.voterStatus,
+  const res = await apiPost<{
+    member: Member;
+    group: SupportGroup;
+    session: AuthSession;
+    token?: string;
+    notification?: AppNotification;
+  }>('/api/leaders/register', {
+    ...payload,
     voterVin: vinCheck.normalized,
-    photoUrl: payload.photoUrl || undefined,
-    lgaId: payload.lgaId,
-    lgaName: lga ? lga.name : payload.lgaId,
-    ward: payload.ward,
-    groupId: payload.groupId,
-    primaryGroupId: payload.groupId,
-    groupName: group ? group.name : 'General Support Group',
-    position: payload.position.trim() || (isLeaderRegistration ? 'Group Leader' : 'Member'),
-    roleIntent: isLeaderRegistration ? 'Group Leader' : 'Member',
-    referredByCode: payload.referredByCode?.trim().toUpperCase() || undefined,
-    status: initialStatus,
-    verificationStatus: dupCheck.verificationStatus,
-    flagReason: dupCheck.flagReason,
-    ndpaConsent: payload.ndpaConsent,
-    registeredAt: today,
-  };
+  });
 
-  if (!store.positions.includes(newMember.position)) {
-    store.positions = [...store.positions, newMember.position];
+  setSession(res.session, res.token);
+
+  const store = readStore();
+  const existsGroup = store.groups.some((g) => g.id === res.group.id);
+  store.groups = existsGroup
+    ? store.groups.map((g) => (g.id === res.group.id ? res.group : g))
+    : [res.group, ...store.groups];
+  store.members = [res.member, ...store.members];
+  if (res.notification) {
+    store.notifications = [res.notification, ...(store.notifications || [])];
+    await triggerBrowserPushNotification({
+      title: res.notification.title,
+      body: res.notification.body,
+      tag: res.notification.id,
+    });
   }
-
-  store.members = [newMember, ...store.members];
   store.nextSeq += 1;
   writeStore(store);
 
-  return apiSimulateLatency(newMember, 120);
+  return {member: res.member, group: res.group, session: res.session};
+}
+
+export async function approveGroupMember(params: {
+  memberId: string;
+  decision: 'approve' | 'decline';
+  approvedBy: string;
+}): Promise<Member> {
+  const res = await apiPost<{member: Member; notification?: AppNotification}>(
+    '/api/members/approve',
+    params,
+  );
+  const store = readStore();
+  store.members = store.members.map((m) => (m.id === res.member.id ? res.member : m));
+  store.notifications = (store.notifications || []).map((n) =>
+    n.membershipId === res.member.membershipId && n.category === 'approval_request'
+      ? {...n, read: true}
+      : n,
+  );
+  if (res.notification) {
+    store.notifications = [res.notification, ...store.notifications];
+    await triggerBrowserPushNotification({
+      title: res.notification.title,
+      body: res.notification.body,
+      tag: res.notification.id,
+    });
+  }
+  writeStore(store);
+  return res.member;
+}
+
+export interface BulkImportMemberInput {
+  fullName: string;
+  phone: string;
+  voterVin: string;
+  ward: string;
+  position: string;
+  residentialAddress?: string;
+  email?: string;
+}
+
+export interface BulkImportResult {
+  imported: Member[];
+  skipped: Array<{fullName: string; voterVin: string; reason: string}>;
+}
+
+export async function bulkRegisterMembers(params: {
+  groupId: string;
+  referredByCode?: string;
+  entries: BulkImportMemberInput[];
+}): Promise<BulkImportResult> {
+  const res = await apiPost<BulkImportResult>('/api/members/bulk', params);
+  await hydrateStoreFromServer();
+  return res;
 }
 
 export async function updateMember(
@@ -171,17 +307,14 @@ export async function updateMember(
     >
   >,
 ): Promise<Member | null> {
-  const store = readStore();
-  let updated: Member | null = null;
-  store.members = store.members.map((m) => {
-    if (m.id === memberId) {
-      updated = {...m, ...updates};
-      return updated;
-    }
-    return m;
+  const res = await apiPost<{member: Member}>('/api/members/update', {
+    memberId,
+    updates,
   });
+  const store = readStore();
+  store.members = store.members.map((m) => (m.id === memberId ? res.member : m));
   writeStore(store);
-  return apiSimulateLatency(updated);
+  return res.member;
 }
 
 export async function transferMemberGroup(input: {
@@ -191,51 +324,12 @@ export async function transferMemberGroup(input: {
   reason: string;
   performedBy: string;
 }): Promise<{member: Member; audit: TransferAuditEntry}> {
-  const store = readStore();
-  const targetMember = store.members.find((m) => m.id === input.memberId);
-  const destGroup = store.groups.find((g) => g.id === input.toGroupId);
-  if (!targetMember || !destGroup) {
-    throw new Error('Selected member or destination group not found.');
-  }
-  const destLga = KWARA_LGAS.find((l) => l.id === destGroup.lgaId);
-
-  const audit: TransferAuditEntry = {
-    id: `trf-${Date.now()}`,
-    memberId: targetMember.id,
-    membershipId: targetMember.membershipId,
-    memberName: targetMember.fullName,
-    fromGroupId: targetMember.primaryGroupId || targetMember.groupId,
-    fromGroupName: targetMember.groupName,
-    toGroupId: destGroup.id,
-    toGroupName: destGroup.name,
-    fromWard: targetMember.ward,
-    toWard: input.toWard || destGroup.ward,
-    performedBy: input.performedBy,
-    reason: input.reason.trim() || 'Administrative transfer',
-    transferredAt: new Date().toISOString().slice(0, 10),
-  };
-
-  let updatedMember: Member = targetMember;
-  store.members = store.members.map((m) => {
-    if (m.id === targetMember.id) {
-      updatedMember = {
-        ...m,
-        groupId: destGroup.id,
-        primaryGroupId: destGroup.id,
-        groupName: destGroup.name,
-        lgaId: destGroup.lgaId,
-        lgaName: destLga ? destLga.name : destGroup.lgaId,
-        ward: input.toWard || destGroup.ward,
-      };
-      return updatedMember;
-    }
-    return m;
-  });
-
-  store.transfers = [audit, ...store.transfers];
-  writeStore(store);
-
-  return apiSimulateLatency({member: updatedMember, audit});
+  const res = await apiPost<{member: Member; audit: TransferAuditEntry}>(
+    '/api/members/transfer',
+    input,
+  );
+  await hydrateStoreFromServer();
+  return res;
 }
 
 export async function createSupportGroup(input: {
@@ -245,38 +339,36 @@ export async function createSupportGroup(input: {
   ward: string;
   focusArea: string;
   coordinatorName: string;
+  logoUrl?: string;
 }): Promise<SupportGroup> {
+  const res = await apiPost<{group: SupportGroup}>('/api/groups', input);
   const store = readStore();
-  const lga = KWARA_LGAS.find((l) => l.id === input.lgaId);
-  const lgaCode = lga ? lga.code : 'KWR';
-  const nextNum = String(store.groups.length + 1).padStart(2, '0');
-  const referralCode = `KWSGM-${lgaCode}-GRP${nextNum}`;
-
-  const newGroup: SupportGroup = {
-    id: `grp-${Date.now()}`,
-    name: input.name.trim(),
-    acronym: input.acronym.trim().toUpperCase(),
-    referralCode,
-    lgaId: input.lgaId,
-    ward: input.ward,
-    focusArea: input.focusArea.trim(),
-    coordinatorName: input.coordinatorName.trim(),
-    leaderStatus: 'Approved',
-    createdAt: new Date().toISOString().slice(0, 10),
-  };
-  store.groups = [newGroup, ...store.groups];
+  store.groups = [res.group, ...store.groups];
   writeStore(store);
-  return apiSimulateLatency(newGroup);
+  return res.group;
 }
 
 export async function addCustomPosition(positionTitle: string): Promise<string[]> {
+  const res = await apiPost<{positions: string[]}>('/api/positions', {positionTitle});
   const store = readStore();
-  const clean = positionTitle.trim();
-  if (clean && !store.positions.some((p) => p.toLowerCase() === clean.toLowerCase())) {
-    store.positions = [...store.positions, clean];
-    writeStore(store);
-  }
-  return apiSimulateLatency(store.positions);
+  store.positions = res.positions;
+  writeStore(store);
+  return res.positions;
+}
+
+export async function submitLiaisonInquiry(input: {
+  name: string;
+  phone: string;
+  lga: string;
+  message: string;
+}): Promise<LiaisonInquiry> {
+  const res = await apiPost<{inquiry: LiaisonInquiry}>('/api/inquiries', input);
+  return res.inquiry;
+}
+
+export async function listInquiries(): Promise<LiaisonInquiry[]> {
+  const res = await apiGet<{inquiries: LiaisonInquiry[]}>('/api/inquiries');
+  return res.inquiries;
 }
 
 export function exportMembersToCsv(

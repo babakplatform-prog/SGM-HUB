@@ -1,19 +1,22 @@
 import {useCallback, useEffect, useState} from 'react';
+import {AnimatePresence, MotionConfig, motion} from 'motion/react';
 import {KWARA_MAP_WATERMARK_URL} from './data/kwaraConfig';
 import {readStore} from './services/apiClient';
-import {getSession, setSession} from './services/authService';
-import {listAds} from './services/adsService';
 import {
-  listGroups,
-  listMembers,
-  listPositions,
-  listTransfers,
-} from './services/memberService';
+  getSession,
+  logoutAsync,
+  setSession,
+  verifyServerSession,
+} from './services/authService';
+import {listAds} from './services/adsService';
+import {getRegistrySnapshot} from './services/memberService';
 import type {
   AdItem,
+  AppNotification,
   AuthSession,
   Member,
   OfficialAnnouncement,
+  PublicRegistryStats,
   RouteView,
   SupportGroup,
   TransferAuditEntry,
@@ -28,6 +31,7 @@ import {GetStartedModal} from './components/GetStartedModal';
 import {LandingPage} from './pages/LandingPage';
 import {LeadershipPage} from './pages/LeadershipPage';
 import {GovernorWorksPage} from './pages/GovernorWorksPage';
+import {VerifyMemberPage} from './pages/VerifyMemberPage';
 import {StructurePage} from './pages/StructurePage';
 import {RegisterPage} from './pages/RegisterPage';
 import {LoginPage} from './pages/LoginPage';
@@ -43,6 +47,7 @@ const VALID_ROUTES: RouteView[] = [
   'onboarding',
   'leadership',
   'governor-works',
+  'verify',
   'register',
   'structure',
   'login',
@@ -61,16 +66,24 @@ interface NavigateOptions {
   lgaId?: string;
   regMode?: 'referral' | 'search' | 'leader';
   referralCode?: string;
+  verifyMembershipId?: string;
 }
 
 function parseLocationState(): {
   route: RouteView;
   referralCode?: string;
+  verifyMembershipId?: string;
 } {
   const rawHash = window.location.hash.replace(/^#/, '');
   const [hashPath, hashQuery = ''] = rawHash.split('?');
   const searchParams = new URLSearchParams(window.location.search);
   const hashParams = new URLSearchParams(hashQuery);
+
+  const verifyFromUrl =
+    searchParams.get('verify')?.trim().toUpperCase() ||
+    hashParams.get('verify')?.trim().toUpperCase() ||
+    hashParams.get('id')?.trim().toUpperCase() ||
+    undefined;
 
   const refFromUrl =
     searchParams.get('ref')?.trim().toUpperCase() ||
@@ -78,6 +91,12 @@ function parseLocationState(): {
     undefined;
 
   const candidateRoute = hashPath as RouteView;
+  if (verifyFromUrl) {
+    return {
+      route: 'verify',
+      verifyMembershipId: verifyFromUrl,
+    };
+  }
   if (refFromUrl) {
     return {
       route: VALID_ROUTES.includes(candidateRoute) ? candidateRoute : 'register',
@@ -126,6 +145,9 @@ export default function App() {
   const [initialReferralCode, setInitialReferralCode] = useState<string | undefined>(
     initialLocation.referralCode,
   );
+  const [verifyMembershipId, setVerifyMembershipId] = useState<string | undefined>(
+    initialLocation.verifyMembershipId,
+  );
   const [session, setAppSession] = useState<AuthSession | null>(() => getSession());
   const [members, setMembers] = useState<Member[]>(() => readStore().members);
   const [groups, setGroups] = useState<SupportGroup[]>(() => readStore().groups);
@@ -133,6 +155,12 @@ export default function App() {
   const [ads, setAds] = useState<AdItem[]>(() => readStore().ads);
   const [transfers, setTransfers] = useState<TransferAuditEntry[]>(
     () => readStore().transfers ?? [],
+  );
+  const [notifications, setNotifications] = useState<AppNotification[]>(
+    () => readStore().notifications ?? [],
+  );
+  const [publicStats, setPublicStats] = useState<PublicRegistryStats | undefined>(
+    () => readStore().stats,
   );
   const [announcements] = useState<OfficialAnnouncement[]>(() => readStore().announcements);
   const [toasts, setToasts] = useState<ToastMessage[]>([]);
@@ -176,29 +204,35 @@ export default function App() {
   const refreshData = useCallback(async () => {
     setIsLoadingData(true);
     try {
-      const [m, g, p, a, t] = await Promise.all([
-        listMembers(),
-        listGroups(),
-        listPositions(),
-        listAds(),
-        listTransfers(),
-        new Promise((resolve) => window.setTimeout(resolve, 480)),
-      ]);
-      setMembers(m);
-      setGroups(g);
-      setPositions(p);
-      setAds(a);
-      setTransfers(t);
+      const [snapshot, activeAds] = await Promise.all([getRegistrySnapshot(), listAds()]);
+      setMembers(snapshot.members);
+      setGroups(snapshot.groups);
+      setPositions(snapshot.positions);
+      setTransfers(snapshot.transfers);
+      setNotifications(snapshot.notifications);
+      setPublicStats(snapshot.stats);
+      setAds(activeAds);
     } finally {
       setIsLoadingData(false);
     }
   }, []);
 
+  // Reconcile server session & hydrate scoped SQLite store on mount
   useEffect(() => {
-    void refreshData();
+    let active = true;
+    const bootstrap = async () => {
+      const verified = await verifyServerSession();
+      if (!active) return;
+      setAppSession(verified);
+      await refreshData();
+    };
+    void bootstrap();
+    return () => {
+      active = false;
+    };
   }, [refreshData]);
 
-  // Ensure every route change lands cleanly at the top of the page (LandingPage first, not footer)
+  // Ensure every route change lands cleanly at the top of the page
   useEffect(() => {
     window.scrollTo({top: 0, left: 0, behavior: 'auto'});
   }, [route]);
@@ -210,6 +244,9 @@ export default function App() {
       if (parsed.referralCode) {
         setInitialReferralCode(parsed.referralCode);
         setRegMode('referral');
+      }
+      if (parsed.verifyMembershipId) {
+        setVerifyMembershipId(parsed.verifyMembershipId);
       }
       window.scrollTo({top: 0, left: 0, behavior: 'auto'});
     };
@@ -233,15 +270,24 @@ export default function App() {
     } else if (target !== 'register') {
       setInitialReferralCode(undefined);
     }
+    if (options?.verifyMembershipId !== undefined) {
+      setVerifyMembershipId(options.verifyMembershipId);
+    } else if (target !== 'verify') {
+      setVerifyMembershipId(undefined);
+    }
 
     setRoute(target);
-    window.location.hash = target;
+    window.location.hash =
+      target === 'verify' && options?.verifyMembershipId
+        ? `verify?verify=${encodeURIComponent(options.verifyMembershipId)}`
+        : target;
     window.scrollTo({top: 0, left: 0, behavior: 'auto'});
   }, []);
 
   const handleAuthenticated = useCallback(
     (nextSession: AuthSession) => {
       setAppSession(nextSession);
+      void refreshData();
       const dest: RouteView =
         nextSession.role === 'super_admin'
           ? 'admin'
@@ -250,37 +296,35 @@ export default function App() {
           : 'member';
       navigate(dest);
     },
-    [navigate],
+    [navigate, refreshData],
   );
 
   const handleLogout = useCallback(() => {
-    setSession(null);
+    void logoutAsync().then(() => refreshData());
     setAppSession(null);
     addToast('info', 'Signed out of SGM-Hub portal.');
     navigate('home');
-  }, [addToast, navigate]);
+  }, [addToast, navigate, refreshData]);
 
   const handleMemberRegistered = useCallback(
-    (member: Member) => {
-      void refreshData();
-      if (!session) {
-        const matchedGroup = groups.find((g) => g.id === member.groupId);
-        const isLeader = member.roleIntent === 'Group Leader';
-        const nextSession: AuthSession = {
-          role: isLeader ? 'coordinator' : 'member',
-          displayName: member.fullName,
-          title: `${member.position} · ${member.ward}, ${member.lgaName}`,
-          email: member.email || member.phone,
-          assignedGroupId: member.groupId,
-          assignedGroupName: member.groupName,
-          referralCode: matchedGroup?.referralCode,
-          membershipId: member.membershipId,
-        };
-        setAppSession(nextSession);
-        setSession(nextSession);
+    (_member: Member) => {
+      const serverSession = getSession();
+      if (serverSession) {
+        setAppSession(serverSession);
       }
+      void refreshData();
     },
-    [groups, refreshData, session],
+    [refreshData],
+  );
+
+  const handleLeaderRegistered = useCallback(
+    (result: {member: Member; group: SupportGroup; session: AuthSession}) => {
+      setAppSession(result.session);
+      setSession(result.session);
+      void refreshData();
+      navigate('coordinator');
+    },
+    [navigate, refreshData],
   );
 
   const renderPage = () => {
@@ -326,7 +370,9 @@ export default function App() {
           members={members}
           groups={groups}
           positions={positions}
+          notifications={notifications}
           onRefreshData={refreshData}
+          onOpenVerification={(id) => navigate('verify', {verifyMembershipId: id})}
           onLogout={handleLogout}
           onToast={addToast}
         />
@@ -350,13 +396,25 @@ export default function App() {
           groups={groups}
           ads={ads}
           announcements={announcements}
+          notifications={notifications}
+          onRefreshData={refreshData}
           onNavigate={navigate}
+          onOpenVerification={(id) => navigate('verify', {verifyMembershipId: id})}
           onLogout={handleLogout}
         />
       );
     }
 
     switch (route) {
+      case 'verify':
+        return (
+          <VerifyMemberPage
+            membershipId={verifyMembershipId}
+            members={members}
+            groups={groups}
+            onNavigate={navigate}
+          />
+        );
       case 'leadership':
         return (
           <LeadershipPage
@@ -392,6 +450,7 @@ export default function App() {
             initialMode={regMode}
             initialReferralCode={initialReferralCode}
             onMemberRegistered={handleMemberRegistered}
+            onLeaderRegistered={handleLeaderRegistered}
             onNavigate={navigate}
             onToast={addToast}
           />
@@ -401,6 +460,7 @@ export default function App() {
           <StructurePage
             members={members}
             groups={groups}
+            stats={publicStats}
             onNavigate={navigate}
           />
         );
@@ -426,6 +486,7 @@ export default function App() {
             members={members}
             groups={groups}
             ads={ads}
+            stats={publicStats}
             onOpenOnboardingModal={() => setShowOnboardingModal(true)}
             onOpenGetStarted={openGetStarted}
             onNavigate={navigate}
@@ -435,62 +496,78 @@ export default function App() {
   };
 
   return (
-    <div className="relative min-h-screen flex flex-col bg-white dark:bg-slate-950 text-[#0F172A] dark:text-slate-100 transition-colors duration-200">
-      {/* Subtle Kwara State Map Watermark Across All Pages */}
-      {!watermarkBroken && (
-        <div
-          aria-hidden="true"
-          className="fixed inset-0 z-0 pointer-events-none select-none overflow-hidden flex items-center justify-center no-print"
-        >
-          <img
-            src={KWARA_MAP_WATERMARK_URL}
-            alt=""
-            referrerPolicy="no-referrer"
-            onError={() => setWatermarkBroken(true)}
-            className="w-[92vw] max-w-4xl max-h-[85vh] object-contain opacity-[0.045] dark:opacity-[0.04] mix-blend-multiply dark:mix-blend-screen"
-          />
-        </div>
-      )}
+    <MotionConfig reducedMotion="user">
+      <div className="relative min-h-screen flex flex-col bg-white dark:bg-slate-950 text-[#0F172A] dark:text-slate-100 transition-colors duration-200">
+        {/* Subtle Kwara State Map Watermark Across All Pages */}
+        {!watermarkBroken && (
+          <div
+            aria-hidden="true"
+            className="fixed inset-0 z-0 pointer-events-none select-none overflow-hidden flex items-center justify-center no-print"
+          >
+            <img
+              src={KWARA_MAP_WATERMARK_URL}
+              alt=""
+              referrerPolicy="no-referrer"
+              onError={() => setWatermarkBroken(true)}
+              className="w-[92vw] max-w-4xl max-h-[85vh] object-contain opacity-[0.045] dark:opacity-[0.04] mix-blend-multiply dark:mix-blend-screen"
+            />
+          </div>
+        )}
 
-      {showSplash && <SplashScreen onComplete={() => setShowSplash(false)} />}
+        <AnimatePresence>
+          {showSplash && <SplashScreen key="splash" onComplete={() => setShowSplash(false)} />}
+        </AnimatePresence>
 
-      <Navigation
-        currentRoute={route}
-        session={session}
-        groups={groups}
-        theme={theme}
-        onToggleTheme={toggleTheme}
-        onNavigate={(r) => navigate(r)}
-        onOpenGetStarted={() => openGetStarted()}
-        onLogout={handleLogout}
-      />
-      <OfflineIndicator />
-      <ToastContainer toasts={toasts} onDismiss={dismissToast} />
-
-      {showOnboardingModal && !showSplash && (
-        <OnboardingShell
-          variant="modal"
-          onOpenGetStarted={() => {
-            dismissOnboardingModal();
-            openGetStarted();
-          }}
+        <Navigation
+          currentRoute={route}
+          session={session}
+          groups={groups}
+          theme={theme}
+          onToggleTheme={toggleTheme}
           onNavigate={(r) => navigate(r)}
-          onClose={dismissOnboardingModal}
+          onOpenGetStarted={() => openGetStarted()}
+          onLogout={handleLogout}
         />
-      )}
+        <OfflineIndicator />
+        <ToastContainer toasts={toasts} onDismiss={dismissToast} />
 
-      <GetStartedModal
-        open={showGetStartedModal}
-        initialLgaId={getStartedPreLgaId}
-        onClose={() => setShowGetStartedModal(false)}
-        onProceed={(target, opts) => navigate(target, opts)}
-      />
+        <AnimatePresence>
+          {showOnboardingModal && !showSplash && (
+            <OnboardingShell
+              key="onboarding-modal"
+              variant="modal"
+              onOpenGetStarted={() => {
+                dismissOnboardingModal();
+                openGetStarted();
+              }}
+              onNavigate={(r) => navigate(r)}
+              onClose={dismissOnboardingModal}
+            />
+          )}
+        </AnimatePresence>
 
-      <main key={route} className="relative z-10 flex-1 animate-page-enter">
-        {renderPage()}
-      </main>
+        <GetStartedModal
+          open={showGetStartedModal}
+          initialLgaId={getStartedPreLgaId}
+          onClose={() => setShowGetStartedModal(false)}
+          onProceed={(target, opts) => navigate(target, opts)}
+        />
 
-      <Footer onNavigate={(r) => navigate(r)} />
-    </div>
+        <AnimatePresence mode="wait">
+          <motion.main
+            key={route}
+            initial={{opacity: 0, y: 8}}
+            animate={{opacity: 1, y: 0}}
+            exit={{opacity: 0, y: -6}}
+            transition={{duration: 0.18, ease: 'easeOut'}}
+            className="relative z-10 flex-1"
+          >
+            {renderPage()}
+          </motion.main>
+        </AnimatePresence>
+
+        <Footer onNavigate={(r) => navigate(r)} />
+      </div>
+    </MotionConfig>
   );
 }

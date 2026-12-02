@@ -1,4 +1,5 @@
-import React, {useEffect, useState} from 'react';
+import React, {useEffect} from 'react';
+import {motion} from 'motion/react';
 import {ApcLogoMark, ApcSpinningLoader, KwaraStateLogoMark} from './BrandAssets';
 
 interface SplashScreenProps {
@@ -6,26 +7,28 @@ interface SplashScreenProps {
 }
 
 export const SplashScreen: React.FC<SplashScreenProps> = ({onComplete}) => {
-  const [fading, setFading] = useState(false);
-
   useEffect(() => {
-    const fadeTimer = window.setTimeout(() => setFading(true), 1000);
-    const doneTimer = window.setTimeout(() => onComplete(), 1350);
+    const doneTimer = window.setTimeout(() => onComplete(), 1100);
     return () => {
-      window.clearTimeout(fadeTimer);
       window.clearTimeout(doneTimer);
     };
   }, [onComplete]);
 
   return (
-    <div
+    <motion.div
       role="status"
       aria-label="Loading SGM-Hub Kwara State"
-      className={`fixed inset-0 z-50 flex flex-col items-center justify-center bg-white dark:bg-slate-950 px-6 transition-opacity duration-350 ${
-        fading ? 'opacity-0 pointer-events-none' : 'opacity-100'
-      }`}
+      initial={{opacity: 1}}
+      animate={{opacity: 1}}
+      exit={{opacity: 0, transition: {duration: 0.35, ease: 'easeOut'}}}
+      className="fixed inset-0 z-50 flex flex-col items-center justify-center bg-white dark:bg-slate-950 px-6"
     >
-      <div className="flex flex-col items-center text-center max-w-sm space-y-5">
+      <motion.div
+        initial={{opacity: 0, scale: 0.94, y: 10}}
+        animate={{opacity: 1, scale: 1, y: 0}}
+        transition={{duration: 0.4, ease: [0.16, 1, 0.3, 1]}}
+        className="flex flex-col items-center text-center max-w-sm space-y-5"
+      >
         <div className="flex items-center gap-4">
           <ApcLogoMark className="w-14 h-14 drop-shadow-sm" />
           <KwaraStateLogoMark className="w-14 h-14 drop-shadow-sm" />
@@ -44,7 +47,7 @@ export const SplashScreen: React.FC<SplashScreenProps> = ({onComplete}) => {
         </div>
 
         <ApcSpinningLoader label="" sizeClass="w-8 h-8" />
-      </div>
-    </div>
+      </motion.div>
+    </motion.div>
   );
 };

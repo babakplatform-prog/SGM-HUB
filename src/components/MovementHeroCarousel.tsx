@@ -1,4 +1,5 @@
 import React, {useEffect, useMemo, useRef, useState} from 'react';
+import {motion} from 'motion/react';
 import {
   ChevronLeft,
   ChevronRight,
@@ -154,7 +155,6 @@ export const MovementHeroCarousel: React.FC<MovementHeroCarouselProps> = ({
     if (videoPlaying && nextSound) {
       startHeroSound();
     } else if (!videoPlaying && nextSound) {
-      // Auto-start video highlight with sound when user explicitly taps sound
       setVideoPlaying(true);
       startHeroSound();
     } else {
@@ -238,15 +238,16 @@ export const MovementHeroCarousel: React.FC<MovementHeroCarouselProps> = ({
           transform: `translateX(calc(-${safeIndex * 100}% + ${dragOffset}px))`,
         }}
       >
-        {slides.map((slide) => {
+        {slides.map((slide, slideIdx) => {
           const isImgBroken = brokenImages[slide.id];
           const isVideoSlide = slide.mediaType === 'video';
           const posterSrc = slide.videoPosterUrl || slide.imageUrl;
+          const isCurrent = slideIdx === safeIndex;
 
           return (
             <div
               key={slide.id}
-              className="relative w-full shrink-0 min-h-[460px] sm:min-h-[500px] lg:min-h-[530px] flex flex-col justify-between"
+              className="relative w-full shrink-0 min-h-[370px] sm:min-h-[480px] lg:min-h-[530px] flex flex-col justify-between"
             >
               {/* Responsive Image / Video Backdrop */}
               {isVideoSlide && slide.videoUrl ? (
@@ -286,26 +287,27 @@ export const MovementHeroCarousel: React.FC<MovementHeroCarouselProps> = ({
               {/* Measured Multi-Stop Contrast Scrim */}
               <div
                 aria-hidden="true"
-                className="absolute inset-0 bg-gradient-to-r from-slate-950/92 via-slate-950/72 to-slate-950/35"
+                className="absolute inset-0 bg-gradient-to-r from-slate-950/94 via-slate-950/76 to-slate-950/40"
               />
               <div
                 aria-hidden="true"
-                className="absolute inset-0 bg-gradient-to-t from-slate-950/95 via-transparent to-slate-950/45"
+                className="absolute inset-0 bg-gradient-to-t from-slate-950/95 via-transparent to-slate-950/50"
               />
 
               {/* Top Controls Row */}
-              <div className="relative z-10 max-w-7xl w-full mx-auto px-4 sm:px-6 pt-5 flex flex-wrap items-center justify-between gap-3">
-                <p className="text-xs font-semibold text-[#FED7AA]">
-                  SGM-Hub Kwara State · {slide.category} · {slide.highlight}
+              <div className="relative z-10 max-w-7xl w-full mx-auto px-3.5 sm:px-6 pt-3.5 sm:pt-5 flex flex-wrap items-center justify-between gap-2">
+                <p className="text-[11px] sm:text-xs font-semibold text-[#FED7AA] truncate max-w-[70%] sm:max-w-none">
+                  SGM-Hub · {slide.category} · {slide.highlight}
                 </p>
 
-                <div className="flex items-center gap-2">
+                <div className="flex items-center gap-1.5 sm:gap-2">
                   {isVideoSlide && (
                     <>
-                      <button
+                      <motion.button
                         type="button"
+                        whileTap={{scale: 0.94}}
                         onClick={handleToggleVideo}
-                        className="min-h-[36px] px-3.5 rounded-full bg-[#F97316] hover:bg-[#EA580C] text-white text-xs font-semibold inline-flex items-center gap-1.5 shadow-sm transition-colors whitespace-nowrap"
+                        className="min-h-[34px] sm:min-h-[36px] px-3 sm:px-3.5 rounded-full bg-[#F97316] hover:bg-[#EA580C] text-white text-[11px] sm:text-xs font-semibold inline-flex items-center gap-1.5 shadow-sm transition-colors whitespace-nowrap"
                         aria-label={videoPlaying ? 'Pause video highlight' : 'Play video highlight'}
                       >
                         {videoPlaying ? (
@@ -313,12 +315,13 @@ export const MovementHeroCarousel: React.FC<MovementHeroCarouselProps> = ({
                         ) : (
                           <Play className="w-3.5 h-3.5" />
                         )}
-                        <span>{videoPlaying ? 'Pause Video' : 'Play Video'}</span>
-                      </button>
-                      <button
+                        <span>{videoPlaying ? 'Pause' : 'Play'}</span>
+                      </motion.button>
+                      <motion.button
                         type="button"
+                        whileTap={{scale: 0.94}}
                         onClick={handleToggleSound}
-                        className="min-h-[36px] px-3 rounded-full bg-slate-950/75 hover:bg-slate-950 border border-white/25 text-white text-xs font-medium inline-flex items-center gap-1.5 transition-colors whitespace-nowrap"
+                        className="min-h-[34px] sm:min-h-[36px] px-2.5 sm:px-3 rounded-full bg-slate-950/75 hover:bg-slate-950 border border-white/25 text-white text-[11px] sm:text-xs font-medium inline-flex items-center gap-1 transition-colors whitespace-nowrap"
                         aria-label={soundEnabled ? 'Mute video sound' : 'Turn video sound on'}
                       >
                         {soundEnabled ? (
@@ -326,36 +329,44 @@ export const MovementHeroCarousel: React.FC<MovementHeroCarouselProps> = ({
                         ) : (
                           <VolumeX className="w-3.5 h-3.5" />
                         )}
-                        <span>{soundEnabled ? 'Sound On' : 'Muted'}</span>
-                      </button>
+                        <span className="hidden xs:inline">{soundEnabled ? 'Sound' : 'Muted'}</span>
+                      </motion.button>
                     </>
                   )}
 
-                  <button
+                  <motion.button
                     type="button"
+                    whileTap={{scale: 0.94}}
                     onClick={() => setAutoPlay((p) => !p)}
-                    className="min-h-[36px] px-3 rounded-full bg-slate-950/65 hover:bg-slate-950/85 border border-white/20 text-white text-xs font-medium inline-flex items-center gap-1.5 backdrop-blur-xs whitespace-nowrap"
+                    className="min-h-[34px] sm:min-h-[36px] px-2.5 sm:px-3 rounded-full bg-slate-950/65 hover:bg-slate-950/85 border border-white/20 text-white text-[11px] sm:text-xs font-medium inline-flex items-center gap-1.5 backdrop-blur-xs whitespace-nowrap"
                     aria-label={autoPlay ? 'Pause slide rotation' : 'Resume slide rotation'}
                   >
                     {autoPlay ? <Pause className="w-3.5 h-3.5" /> : <Play className="w-3.5 h-3.5" />}
                     <span className="hidden sm:inline">{autoPlay ? 'Auto' : 'Paused'}</span>
-                  </button>
+                  </motion.button>
                 </div>
               </div>
 
-              {/* Foreground Storytelling & Side-by-Side CTAs (Midterm Reference Font Sizing) */}
-              <div className="relative z-10 max-w-7xl w-full mx-auto px-4 sm:px-6 py-7 sm:py-9 space-y-5">
-                <div className="max-w-2xl space-y-2.5">
-                  <p className="text-xs font-semibold text-orange-200">{slide.kicker}</p>
-                  <h1 className="font-display text-2xl sm:text-3xl lg:text-[2.25rem] font-extrabold text-white leading-snug tracking-tight text-balance">
+              {/* Foreground Storytelling & Non-Clipping Side-by-Side CTAs */}
+              <motion.div
+                initial={false}
+                animate={isCurrent ? {opacity: 1, y: 0} : {opacity: 0.75, y: 6}}
+                transition={{duration: 0.35, ease: [0.16, 1, 0.3, 1]}}
+                className="relative z-10 max-w-7xl w-full mx-auto px-3.5 sm:px-6 py-5 sm:py-9 space-y-4 sm:space-y-5"
+              >
+                <div className="max-w-2xl space-y-2">
+                  <p className="text-[11px] sm:text-xs font-semibold text-orange-200">
+                    {slide.kicker}
+                  </p>
+                  <h1 className="font-display text-xl sm:text-3xl lg:text-[2.25rem] font-extrabold text-white leading-snug tracking-tight text-balance">
                     {slide.title}
                   </h1>
-                  <p className="text-sm sm:text-[15px] text-slate-200 leading-relaxed max-w-xl">
+                  <p className="text-xs sm:text-[15px] text-slate-200 leading-relaxed max-w-xl line-clamp-3 sm:line-clamp-none">
                     {slide.subtitle}
                   </p>
 
                   {slide.impactQuote && (
-                    <blockquote className="rounded-xl bg-slate-950/65 border border-white/15 px-4 py-3 text-xs sm:text-sm text-slate-100 backdrop-blur-xs max-w-xl space-y-1">
+                    <blockquote className="rounded-xl bg-slate-950/65 border border-white/15 px-3.5 py-2.5 sm:px-4 sm:py-3 text-xs sm:text-sm text-slate-100 backdrop-blur-xs max-w-xl space-y-1">
                       <p className="leading-relaxed">&ldquo;{slide.impactQuote}&rdquo;</p>
                       {slide.impactAuthor && (
                         <footer className="text-[11px] sm:text-xs font-semibold text-[#FED7AA]">
@@ -383,26 +394,30 @@ export const MovementHeroCarousel: React.FC<MovementHeroCarouselProps> = ({
                   )}
                 </div>
 
-                {/* Two Side-by-Side CTAs */}
-                <div className="grid grid-cols-2 sm:inline-grid sm:grid-cols-2 gap-3 max-w-md sm:max-w-none">
-                  <button
+                {/* Crisp Two Side-by-Side CTAs without mobile truncation */}
+                <div className="grid grid-cols-2 sm:inline-grid sm:grid-cols-2 gap-2.5 sm:gap-3 max-w-md sm:max-w-none">
+                  <motion.button
                     type="button"
+                    whileTap={{scale: 0.97}}
                     onClick={() => (onOpenGetStarted ? onOpenGetStarted() : onNavigate('register'))}
-                    className="min-h-[46px] inline-flex items-center justify-center gap-2 rounded-xl bg-[#F97316] hover:bg-[#EA580C] text-white font-semibold text-xs sm:text-sm px-4 sm:px-6 py-2.5 shadow-lg shadow-orange-950/30 transition-colors whitespace-nowrap"
+                    className="min-h-[46px] inline-flex items-center justify-center gap-1.5 sm:gap-2 rounded-xl bg-[#F97316] hover:bg-[#EA580C] text-white font-semibold text-xs sm:text-sm px-3 sm:px-6 py-2.5 shadow-lg shadow-orange-950/30 transition-colors whitespace-nowrap"
                   >
                     <UserPlus className="w-4 h-4 shrink-0" />
-                    <span className="truncate">Get Started / Register</span>
-                  </button>
-                  <button
+                    <span className="sm:hidden">Get Started</span>
+                    <span className="hidden sm:inline">Get Started / Register</span>
+                  </motion.button>
+                  <motion.button
                     type="button"
+                    whileTap={{scale: 0.97}}
                     onClick={() => onNavigate('login')}
-                    className="min-h-[46px] inline-flex items-center justify-center gap-2 rounded-xl border border-white/30 bg-slate-950/60 hover:bg-slate-950/85 text-white font-semibold text-xs sm:text-sm px-4 sm:px-6 py-2.5 backdrop-blur-xs transition-colors whitespace-nowrap"
+                    className="min-h-[46px] inline-flex items-center justify-center gap-1.5 sm:gap-2 rounded-xl border border-white/30 bg-slate-950/60 hover:bg-slate-950/85 text-white font-semibold text-xs sm:text-sm px-3 sm:px-6 py-2.5 backdrop-blur-xs transition-colors whitespace-nowrap"
                   >
                     <LogIn className="w-4 h-4 text-[#FED7AA] shrink-0" />
-                    <span className="truncate">Sign In / Login</span>
-                  </button>
+                    <span className="sm:hidden">Sign In</span>
+                    <span className="hidden sm:inline">Sign In / Login</span>
+                  </motion.button>
                 </div>
-              </div>
+              </motion.div>
             </div>
           );
         })}
@@ -427,9 +442,9 @@ export const MovementHeroCarousel: React.FC<MovementHeroCarouselProps> = ({
       </button>
 
       {/* Bottom Interactive Slide Bar */}
-      <div className="relative z-20 border-t border-white/15 bg-slate-950/80 backdrop-blur-sm">
-        <div className="max-w-7xl mx-auto px-4 sm:px-6 py-2.5 flex flex-col sm:flex-row sm:items-center justify-between gap-2.5">
-          <div className="flex items-center gap-1.5 overflow-x-auto pb-1 sm:pb-0">
+      <div className="relative z-20 border-t border-white/15 bg-slate-950/85 backdrop-blur-sm">
+        <div className="max-w-7xl mx-auto px-3.5 sm:px-6 py-2 flex flex-col sm:flex-row sm:items-center justify-between gap-2">
+          <div className="flex items-center gap-1.5 overflow-x-auto no-scrollbar">
             {slides.map((s, idx) => {
               const active = idx === safeIndex;
               return (
@@ -437,12 +452,17 @@ export const MovementHeroCarousel: React.FC<MovementHeroCarouselProps> = ({
                   key={s.id}
                   type="button"
                   onClick={() => setIndex(idx)}
-                  className={`min-h-[36px] px-3 py-1 rounded-lg text-xs font-semibold transition-colors whitespace-nowrap shrink-0 flex items-center gap-1.5 ${
-                    active
-                      ? 'bg-[#F97316] text-white'
-                      : 'text-slate-300 hover:text-white hover:bg-white/10'
+                  className={`relative min-h-[34px] px-3 py-1 rounded-lg text-[11px] sm:text-xs font-semibold transition-colors whitespace-nowrap shrink-0 flex items-center gap-1.5 ${
+                    active ? 'text-white' : 'text-slate-300 hover:text-white hover:bg-white/10'
                   }`}
                 >
+                  {active && (
+                    <motion.span
+                      layoutId="hero-slide-pill"
+                      transition={{type: 'spring', stiffness: 420, damping: 32}}
+                      className="absolute inset-0 rounded-lg bg-[#F97316] -z-10"
+                    />
+                  )}
                   <span className="tabular-nums opacity-80">0{idx + 1}</span>
                   <span>{s.category}</span>
                 </button>
@@ -450,7 +470,7 @@ export const MovementHeroCarousel: React.FC<MovementHeroCarouselProps> = ({
             })}
           </div>
 
-          <div className="flex items-center justify-between sm:justify-end gap-3 text-xs text-slate-300">
+          <div className="flex items-center justify-between sm:justify-end gap-3 text-[11px] sm:text-xs text-slate-300">
             <span className="sm:hidden">Swipe left or right</span>
             <span className="tabular-nums font-medium">
               Slide {safeIndex + 1} / {slides.length}
